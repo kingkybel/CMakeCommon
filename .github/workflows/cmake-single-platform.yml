@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
-      DKYB_DEPENDENCY_INSTALL_PREFIX: ${{ github.workspace }}/build/dkyb-install
+      DKYB_DEPENDENCY_INSTALL_PREFIX: ${{ github.workspace }}/build/dkyb-cache/install
       CC: /usr/bin/gcc-14
       CXX: /usr/bin/g++-14
     outputs:
@@ -55,6 +55,8 @@ jobs:
 
       - name: Install CMake
         uses: jwlawson/actions-setup-cmake@v2.2.0
+        with:
+          cmake-version: ${{ inputs.cmake-version }}
 
       - name: Cache coverage tooling
         run: |
@@ -74,14 +76,20 @@ jobs:
 
       - name: Compute dependency hash
         id: dependency-hash
+        env:
+          DEPENDENCY_LIST: ${{ inputs.dependency-list }}
+          BUILD_TYPE: ${{ inputs.build-type }}
+          CMAKE_VERSION: ${{ inputs.cmake-version }}
         run: |
-          deps='${{ inputs.dependency-list }}'
-          normalized=$(printf '%s' "$deps" | tr '\r' '\n' | sed -E 's/#.*//g' | sed -E 's/^[[:space:]]+//;s/[[:space:]]+$//' | grep -v '^$' || true)
+          normalized=$(printf '%s' "$DEPENDENCY_LIST" | tr '\r' '\n' | sed -E 's/#.*//g' | sed -E 's/^[[:space:]]+//;s/[[:space:]]+$//' | grep -v '^$' || true)
           if [[ -z "$normalized" ]]; then
             echo "No dependencies configured"
             normalized=''
           fi
-          hash=$(printf '%s\n' "$normalized" | sha256sum | awk '{print $1}')
+          compiler_version=$(/usr/bin/g++-14 -dumpfullversion -dumpversion)
+          hash=$(printf '%s\n%s\n%s\n%s\n%s\n' \
+            "$normalized" "$BUILD_TYPE" "$CMAKE_VERSION" "$compiler_version" "$(uname -s)-$(uname -m)" |
+            sha256sum | awk '{print $1}')
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "install_prefix=${{ env.DKYB_DEPENDENCY_INSTALL_PREFIX }}" >> "$GITHUB_OUTPUT"
 
@@ -89,10 +97,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/dkyb-cache
-          key: cmake-env-${{ steps.dependency-hash.outputs.hash }}
-          restore-keys: |
-            cmake-env-${{ steps.dependency-hash.outputs.hash }}-
-            cmake-env-
+          key: cmake-env-${{ steps.dependency-hash.outputs.hash }}-${{ hashFiles('cmake/**', '.github/workflows/cmake-single-platform.yml') }}
 
       - name: Build / install dependencies
         env:
@@ -138,11 +143,11 @@ jobs:
             cmake -S cmake-common/cmake/dependency -B "$build_dir" \
               -DDKYB_DEPENDENCY_NAME=${name} \
               -DDKYB_DEPENDENCY_VERSION=${version} \
-            -DDKYB_DEPENDENCY_BUILD=ON \
-            -DDKYB_DEPENDENCY_CACHE_ROOT=${DKYB_DEPENDENCY_CACHE_ROOT} \
-            -DDKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX=${DKYB_DEPENDENCY_INSTALL_PREFIX} \
-            -DDKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=OFF \
-            -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
+              -DDKYB_DEPENDENCY_BUILD=ON \
+              -DDKYB_DEPENDENCY_CACHE_ROOT=${DKYB_DEPENDENCY_CACHE_ROOT} \
+              -DDKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX=${DKYB_DEPENDENCY_INSTALL_PREFIX} \
+              -DDKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=OFF \
+              -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
             cmake --build "$build_dir" --target dkyb_dependency_runner --config ${BUILD_TYPE}
             mkdir -p "$cache_dir"
             touch "$cache_dir/.dkyb-build-ok"

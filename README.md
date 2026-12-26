@@ -90,7 +90,7 @@ jobs:
 ```
 
 The workflow restores the `build/dkyb-cache` directory, configures `cmake/dependency` with the requested dependency, builds `dkyb_dependency_runner`, and uploads the cached outputs. Subsequent workflow consumers can either download the artifact or restore the cache key to reuse the built files.
-If you want the dependency headers/libraries to also live in a system prefix (so `include_directories(/usr/include)` or similar keeps working) add `-DDKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX=/usr` (and keep `DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=ON` when sudo is needed) to the CMake configuration. The runner still uses the cache directory for packaging while an extra install step pushes the files under the configured system path.
+Set `DKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX` to control where built headers/libraries are installed; it defaults to `/usr`. Set `DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=OFF` to install without `sudo` (for example, into a workspace or cache directory).
 
 ### Single-platform environment workflow
 
@@ -102,9 +102,9 @@ The workflow takes:
 - `build-type`: the CMake configuration used while building the dependencies (default `Release`).
 - `cmake-version`: the CMake version installed on the runner (default `3.26.4`).
 
-The job installs Debian packages (`build-essential`, `ninja-build`, `git`, `curl`, `wget`, `unzip`, `pkg-config`, `libssl-dev`, `gcc-14`, `g++-14`, `lcov`), runs the dependency driver for each requested dependency, installs each dependency into `build/dkyb-install`, and records a sentinel file inside `build/dkyb-cache` so the workflow can quickly skip already-built artifacts.
+The job installs Debian packages (`build-essential`, `ninja-build`, `git`, `curl`, `wget`, `unzip`, `pkg-config`, `libssl-dev`, `gcc-14`, `g++-14`, `lcov`), runs the dependency driver for each requested dependency, installs each dependency into `build/dkyb-cache/install`, and records a sentinel file inside `build/dkyb-cache` so the workflow can quickly skip already-built artifacts. The cache key distinguishes dependency lists, build type, CMake and compiler versions, and platform, so incompatible builds are not reused.
 
-Because dependencies now land under `build/dkyb-install`, the workflow emits the `install-prefix` output so downstream jobs can add `-DCMAKE_PREFIX_PATH=${{ needs.prepare-environment.outputs.install-prefix }}` when they configure their own builds. This keeps all of the generated headers/libs inside the workspace and avoids needing to install into `/usr` on a fresh runner.
+Because dependencies now land under `build/dkyb-cache/install`, the workflow emits the `install-prefix` output so downstream jobs can add `-DCMAKE_PREFIX_PATH=${{ needs.prepare-environment.outputs.install-prefix }}` when they configure their own builds. This keeps the generated headers/libs inside the cached directory and avoids needing to install into `/usr` on a fresh runner.
 
 Because all of the dkyb repositories rely on modern C++ (C++23+) we install `gcc-14`/`g++-14` on the runner and force `CC`/`CXX` to `/usr/bin/gcc-14` and `/usr/bin/g++-14` so that every downstream build uses the same compiler.
 
@@ -125,4 +125,4 @@ jobs:
 
 When a repository like `DebugTrace` only needs `gtest`, the workflow can be invoked with a single entry and it will reuse the cache key as long as the `dependency-list` string and the files under `cmake/` remain unchanged. `DirectedGraph` can request the bigger set of dependencies it needs (`gtest`, `boost`, `debugtrace`, etc.) and still benefit from the same cache-friendly behavior.
 
-Downstream builds can then restore `build/dkyb-cache` using `actions/cache@v4` (reusing the same key as the environment job) and run `cmake` with `-DDKYB_DEPENDENCY_CACHE_ROOT=build/dkyb-cache` to install the cached artifacts under `/usr`.
+Downstream builds can then restore `build/dkyb-cache` using `actions/cache@v4` (reusing the same key as the environment job) and run `cmake` with `-DCMAKE_PREFIX_PATH=build/dkyb-cache/install` to find the cached artifacts.

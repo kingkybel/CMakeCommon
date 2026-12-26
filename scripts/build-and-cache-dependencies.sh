@@ -10,7 +10,7 @@ set -euo pipefail
 #   GITHUB_WORKSPACE (defaults to current directory)
 
 DKYB_DEPENDENCY_CACHE_ROOT="${DKYB_DEPENDENCY_CACHE_ROOT:-${PWD}/dkyb-cache}"
-INSTALL_PREFIX="${INSTALL_PREFIX:-${PWD}/dkyb-install}"
+INSTALL_PREFIX="${INSTALL_PREFIX:-/usr/local}"
 DEPENDENCY_BUILD_TYPE="${DEPENDENCY_BUILD_TYPE:-Release}"
 GITHUB_WORKSPACE="${GITHUB_WORKSPACE:-${PWD}}"
 
@@ -62,6 +62,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     -DDKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=OFF \
     -DCMAKE_BUILD_TYPE=${DEPENDENCY_BUILD_TYPE}
   cmake --build "$build_dir" --target dkyb_dependency_runner --config ${DEPENDENCY_BUILD_TYPE}
+  cmake --install "$build_dir" --prefix "$INSTALL_PREFIX" --config ${DEPENDENCY_BUILD_TYPE}
 done <<< "$trimmed_dependencies"
 
 echo "Downloading sonar build wrapper to cache"

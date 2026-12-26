@@ -193,16 +193,17 @@ function(dkyb_build_and_cache NAME VERSION)
     file(MAKE_DIRECTORY "${_external_prefix}")
     file(MAKE_DIRECTORY "${_tmp_root}")
 
-    # Build artifacts will always install directly into the system prefix (/usr),
-    # so callers must run CMake with sufficient privileges or sudo will be used for install.
-    set(_install_prefix "/usr")
+    if(DKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX)
+        set(_install_prefix "${DKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX}")
+    else()
+        set(_install_prefix "/usr")
+    endif()
+
     if(TARGET ${_target_name})
         message(STATUS "Build target ${_target_name} already defined")
     else()
-        # set(_external_prefix "${_cache_root}/${NAME}/${_version_key}/external")
-        # # set(_install_prefix "${_cache_root}/${NAME}/${_version_key}/install")
         set(_configure_args
-            -DCMAKE_INSTALL_PREFIX=${_install_prefix}
+            "-DCMAKE_INSTALL_PREFIX=${_install_prefix}"
             -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
             -S <SOURCE_DIR>
             -B <BINARY_DIR>
@@ -225,10 +226,17 @@ function(dkyb_build_and_cache NAME VERSION)
         endif()
 
         message(STATUS "Configuring build for ${NAME}@${_resolved_version}")
+        set(_install_command
+            ${CMAKE_COMMAND} --install <BINARY_DIR> --prefix "${_install_prefix}"
+        )
+        if(DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO)
+            set(_install_command sudo env "PATH=$ENV{PATH}" ${_install_command})
+        endif()
+
         ExternalProject_Add(
             ${_target_name}
             ${_external_args}
-            INSTALL_COMMAND sudo env "PATH=$PATH" ${CMAKE_COMMAND} --install <BINARY_DIR> --prefix ${_install_prefix}
+            INSTALL_COMMAND ${_install_command}
         )
     endif()
 
