@@ -33,7 +33,7 @@ jobs:
       install-prefix: ${{ steps.dependency-hash.outputs.install_prefix }}
     steps:
       - name: Check out sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -94,7 +94,7 @@ jobs:
           echo "install_prefix=${{ env.DKYB_DEPENDENCY_INSTALL_PREFIX }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependency cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/dkyb-cache
           key: cmake-env-${{ steps.dependency-hash.outputs.hash }}-${{ hashFiles('cmake/**', '.github/workflows/cmake-single-platform.yml') }}

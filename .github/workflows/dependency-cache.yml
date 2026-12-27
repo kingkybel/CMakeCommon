@@ -29,7 +29,7 @@ jobs:
     env:
       DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Install CMake
@@ -58,7 +58,7 @@ jobs:
           python3 -m pip install --user --no-cache-dir "cmake==${{ inputs.cmake-version }}"
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
       - name: Restore dependency cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/dkyb-cache
           key: deps-${{ inputs.dependency-name }}-${{ inputs.dependency-version }}-install-v2-${{ hashFiles('cmake/**') }}
@@ -84,7 +84,7 @@ jobs:
           mkdir -p artifacts
           tar -czf artifacts/dependency-${{ inputs.dependency-name }}-${{ inputs.dependency-version }}.tar.gz -C build/dkyb-cache ${{ inputs.dependency-name }}
       - name: Publish dependency artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dependency-${{ inputs.dependency-name }}-${{ inputs.dependency-version }}
           path: artifacts
