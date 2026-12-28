@@ -3,9 +3,9 @@ include_guard(GLOBAL)
 include(ExternalProject)
 include(GNUInstallDirs)
 
-# Use sudo for the default system install prefix unless the caller opts out.
+# Keep dependency installs in the shared cache unless a project chooses another prefix.
 if(NOT DEFINED DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO)
-    set(DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO ON)
+    set(DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO OFF)
 endif()
 
 # Return the configured dependency cache root or a build-local default.
@@ -13,7 +13,11 @@ function(dkyb_dependency_cache_root _out)
     if(DKYB_DEPENDENCY_CACHE_ROOT)
         set(${_out} "${DKYB_DEPENDENCY_CACHE_ROOT}" PARENT_SCOPE)
     else()
-        set(_default_root "${CMAKE_BINARY_DIR}/.dkyb-dependency-cache")
+        if(DEFINED ENV{HOME})
+            set(_default_root "$ENV{HOME}/.cache/dkyb-dependency-cache")
+        else()
+            set(_default_root "${CMAKE_BINARY_DIR}/.dkyb-dependency-cache")
+        endif()
         set(${_out} "${_default_root}" PARENT_SCOPE)
     endif()
 endfunction()
@@ -72,6 +76,112 @@ function(dkyb_register_dependency NAME)
     if(DKYB_DEP_REG_GIT_TAG_TEMPLATE)
         dkyb_dependency_register_argument(${NAME} GIT_TAG_TEMPLATE "${DKYB_DEP_REG_GIT_TAG_TEMPLATE}")
     endif()
+endfunction()
+
+# Record one dependency declaration from a project's DkybDependencies.cmake file.
+function(dkyb_project_dependency)
+    set(options)
+    set(oneValueArgs NAME PROVIDER VERSION APT_PACKAGE CMAKE_PACKAGE GIT_REPOSITORY GIT_REF INCLUDE_SUBDIR)
+    set(multiValueArgs CMAKE_ARGS)
+    cmake_parse_arguments(DKYB_PROJECT_DEP "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+
+    if(NOT DKYB_PROJECT_DEP_NAME OR NOT DKYB_PROJECT_DEP_PROVIDER)
+        message(FATAL_ERROR "dkyb_project_dependency requires NAME and PROVIDER")
+    endif()
+    string(TOUPPER "${DKYB_PROJECT_DEP_PROVIDER}" _provider)
+    if(NOT _provider STREQUAL "APT" AND NOT _provider STREQUAL "GIT")
+        message(FATAL_ERROR "Dependency ${DKYB_PROJECT_DEP_NAME} has unsupported provider '${DKYB_PROJECT_DEP_PROVIDER}'")
+    endif()
+    if(_provider STREQUAL "APT" AND NOT DKYB_PROJECT_DEP_APT_PACKAGE)
+        message(FATAL_ERROR "APT dependency ${DKYB_PROJECT_DEP_NAME} requires APT_PACKAGE")
+    endif()
+    if(_provider STREQUAL "GIT" AND NOT DKYB_PROJECT_DEP_GIT_REPOSITORY)
+        message(FATAL_ERROR "Git dependency ${DKYB_PROJECT_DEP_NAME} requires GIT_REPOSITORY")
+    endif()
+
+    get_property(_dependencies GLOBAL PROPERTY DKYB_PROJECT_DEPENDENCIES)
+    if(DKYB_PROJECT_DEP_NAME IN_LIST _dependencies)
+        message(FATAL_ERROR "Dependency ${DKYB_PROJECT_DEP_NAME} is declared more than once")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY DKYB_PROJECT_DEPENDENCIES "${DKYB_PROJECT_DEP_NAME}")
+    foreach(_key IN ITEMS PROVIDER VERSION APT_PACKAGE CMAKE_PACKAGE GIT_REPOSITORY GIT_REF INCLUDE_SUBDIR CMAKE_ARGS)
+        set_property(GLOBAL PROPERTY "DKYB_PROJECT_DEP_${DKYB_PROJECT_DEP_NAME}_${_key}" "${DKYB_PROJECT_DEP_${_key}}")
+    endforeach()
+endfunction()
+
+# Run the shared dependency bootstrap and expose installed packages to this project.
+function(dkyb_initialize_dependencies)
+    set(options)
+    set(oneValueArgs MANIFEST)
+    cmake_parse_arguments(DKYB "${options}" "${oneValueArgs}" "" ${ARGN})
+    if(NOT DKYB_MANIFEST)
+        set(DKYB_MANIFEST "${CMAKE_SOURCE_DIR}/cmake/DkybDependencies.cmake")
+    endif()
+    if(NOT EXISTS "${DKYB_MANIFEST}")
+        message(STATUS "No dependency manifest at ${DKYB_MANIFEST}")
+        return()
+    endif()
+
+    if(NOT DKYB_DEPENDENCY_BUILD_TYPE)
+        set(DKYB_DEPENDENCY_BUILD_TYPE Release)
+    endif()
+    if(NOT DEFINED DKYB_DEPENDENCY_APT_USE_SUDO)
+        set(DKYB_DEPENDENCY_APT_USE_SUDO ON)
+    endif()
+
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}"
+            "-DDKYB_DEPENDENCY_MANIFEST=${DKYB_MANIFEST}"
+            "-DDKYB_DEPENDENCY_CACHE_ROOT=${DKYB_DEPENDENCY_CACHE_ROOT}"
+            "-DDKYB_DEPENDENCY_BUILD_TYPE=${DKYB_DEPENDENCY_BUILD_TYPE}"
+            "-DDKYB_DEPENDENCY_APT_USE_SUDO=${DKYB_DEPENDENCY_APT_USE_SUDO}"
+            "-DDKYB_C_COMPILER=${CMAKE_C_COMPILER}"
+            "-DDKYB_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DDKYB_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
+            "-DDKYB_CXX_COMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}"
+            "-P" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/DkybDependencyBootstrap.cmake"
+        RESULT_VARIABLE _bootstrap_result
+    )
+    if(NOT _bootstrap_result EQUAL 0)
+        message(FATAL_ERROR "Failed to prepare dependencies from ${DKYB_MANIFEST}")
+    endif()
+
+    include("${DKYB_MANIFEST}")
+    get_property(_dependencies GLOBAL PROPERTY DKYB_PROJECT_DEPENDENCIES)
+    foreach(_name IN LISTS _dependencies)
+        get_property(_provider GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_PROVIDER")
+        get_property(_version GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_VERSION")
+        get_property(_package GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_CMAKE_PACKAGE")
+        get_property(_include_subdir GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_INCLUDE_SUBDIR")
+
+        if(_provider STREQUAL "GIT")
+            dkyb_dependency_cache_root(_cache_root)
+            dkyb_dependency_sanitize("${_name}" _name_key)
+            string(REGEX REPLACE "[^A-Za-z0-9_.-]" "_" _toolchain_key "${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
+            set(_install_prefix "${_cache_root}/install/${_toolchain_key}/${DKYB_DEPENDENCY_BUILD_TYPE}/${_name_key}")
+            list(APPEND CMAKE_PREFIX_PATH "${_install_prefix}")
+            if(_include_subdir)
+                include_directories(SYSTEM "${_install_prefix}/${_include_subdir}")
+            else()
+                include_directories(SYSTEM "${_install_prefix}/include")
+            endif()
+        endif()
+
+        if(_provider STREQUAL "APT" AND _package)
+            if(_version)
+                find_package(${_package} ${_version} REQUIRED)
+            else()
+                find_package(${_package} REQUIRED)
+            endif()
+        elseif(_package)
+            if(_version AND NOT _version STREQUAL "latest")
+                find_package(${_package} ${_version} CONFIG REQUIRED)
+            else()
+                find_package(${_package} CONFIG REQUIRED)
+            endif()
+        endif()
+    endforeach()
+    set(CMAKE_PREFIX_PATH "${CMAKE_PREFIX_PATH}" PARENT_SCOPE)
 endfunction()
 
 # Store and retrieve results associated with one resolved dependency version.
@@ -168,9 +278,9 @@ endfunction()
 
 # Configure an ExternalProject build and install it into the chosen prefix.
 function(dkyb_build_and_cache NAME VERSION)
+    set(_requested_version "${VERSION}")
     dkyb_dependency_resolve_version(${NAME} ${VERSION} _resolved_version)
     dkyb_dependency_cache_root(_cache_root)
-    dkyb_dependency_sanitize("${_resolved_version}" _version_key)
 
     dkyb_dependency_get_argument(${NAME} GIT_REPOSITORY _repo)
     if(NOT _repo)
@@ -183,8 +293,33 @@ function(dkyb_build_and_cache NAME VERSION)
     if(_resolved_version STREQUAL "latest")
         dkyb_dependency_get_argument(${NAME} LATEST_GIT_TAG _git_tag)
         if(NOT _git_tag)
-            set(_git_tag "main")
+            dkyb_dependency_get_argument(${NAME} GIT_TAG_TEMPLATE _git_tag)
+            if(NOT _git_tag)
+                set(_git_tag "main")
+            endif()
         endif()
+        if(_git_tag MATCHES "^refs/")
+            set(_git_ref "${_git_tag}")
+        else()
+            set(_git_ref "refs/heads/${_git_tag}")
+        endif()
+        find_package(Git REQUIRED)
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} ls-remote "${_repo}" "${_git_ref}"
+            RESULT_VARIABLE _ls_remote_result
+            OUTPUT_VARIABLE _ls_remote_output
+            ERROR_VARIABLE _ls_remote_error
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(NOT _ls_remote_result EQUAL 0)
+            message(FATAL_ERROR "Failed to resolve ${NAME} Git ref ${_git_ref}: ${_ls_remote_error}")
+        endif()
+        string(REGEX MATCH "^[0-9a-fA-F]+" _git_commit "${_ls_remote_output}")
+        if(NOT _git_commit)
+            message(FATAL_ERROR "Git ref ${_git_ref} was not found in ${_repo}")
+        endif()
+        set(_git_tag "${_git_commit}")
+        set(_resolved_version "${_git_commit}")
     else()
         dkyb_dependency_get_argument(${NAME} GIT_TAG_TEMPLATE _git_tag_template)
         if(_git_tag_template)
@@ -205,7 +340,7 @@ function(dkyb_build_and_cache NAME VERSION)
     if(DKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX)
         set(_install_prefix "${DKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX}")
     else()
-        set(_install_prefix "/usr")
+        set(_install_prefix "${_cache_root}/install")
     endif()
 
     if(TARGET ${_target_name})
@@ -226,6 +361,7 @@ function(dkyb_build_and_cache NAME VERSION)
             GIT_REPOSITORY "${_repo}"
             GIT_TAG "${_git_tag}"
             CMAKE_ARGS ${_configure_args}
+            # The source ref is pinned to a commit above; a changed "latest" ref creates a new cache key.
             UPDATE_DISCONNECTED ON
             INSTALL_DIR "${_install_prefix}"
             TMP_DIR "${_tmp_root}"
@@ -241,6 +377,7 @@ function(dkyb_build_and_cache NAME VERSION)
         if(DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO)
             set(_install_command sudo env "PATH=$ENV{PATH}" ${_install_command})
         endif()
+        list(APPEND _install_command COMMAND ${CMAKE_COMMAND} -E touch "${_external_prefix}/.dkyb-build-ok")
 
         ExternalProject_Add(
             ${_target_name}
@@ -249,6 +386,10 @@ function(dkyb_build_and_cache NAME VERSION)
         )
     endif()
 
-    dkyb_dependency_record(${NAME} ${_resolved_version} BUILD_PREFIX "${_install_prefix}")
-    dkyb_dependency_record(${NAME} ${_resolved_version} BUILD_TARGET ${_target_name})
+    dkyb_dependency_record(${NAME} ${_requested_version} BUILD_PREFIX "${_install_prefix}")
+    dkyb_dependency_record(${NAME} ${_requested_version} BUILD_TARGET ${_target_name})
+    if(NOT _requested_version STREQUAL _resolved_version)
+        dkyb_dependency_record(${NAME} ${_resolved_version} BUILD_PREFIX "${_install_prefix}")
+        dkyb_dependency_record(${NAME} ${_resolved_version} BUILD_TARGET ${_target_name})
+    endif()
 endfunction()

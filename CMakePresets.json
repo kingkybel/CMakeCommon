@@ -1,0 +1,47 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "dkyb",
+      "displayName": "dkyb common configuration",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build/dkyb",
+      "toolchainFile": "${fileDir}/cmake/DkybToolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "dkyb-debug",
+      "configurePreset": "dkyb",
+      "configuration": "Debug"
+    },
+    {
+      "name": "dkyb-release",
+      "configurePreset": "dkyb",
+      "configuration": "Release"
+    },
+    {
+      "name": "dkyb-relwithdebinfo",
+      "configurePreset": "dkyb",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "dkyb-minsizerel",
+      "configurePreset": "dkyb",
+      "configuration": "MinSizeRel"
+    },
+    {
+      "name": "dkyb-coverage",
+      "configurePreset": "dkyb",
+      "configuration": "Coverage"
+    },
+    {
+      "name": "dkyb-performance",
+      "configurePreset": "dkyb",
+      "configuration": "Performance"
+    }
+  ]
+}

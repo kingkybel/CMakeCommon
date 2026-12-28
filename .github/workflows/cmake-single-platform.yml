@@ -4,11 +4,15 @@ on:
   workflow_call:
     inputs:
       dependency-list:
-        required: true
+        required: false
         type: string
         description: |-
-          Newline-separated dependency entries in the form `name:version`.
-          Comments can be added with `#` and blank lines are ignored.
+          Deprecated. Dependency declarations now live in dependency-manifest.
+      dependency-manifest:
+        required: false
+        type: string
+        default: cmake/DkybDependencies.cmake
+        description: Project dependency declarations consumed by the shared bootstrap.
       build-type:
         required: false
         type: string
@@ -25,12 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
-      DKYB_DEPENDENCY_INSTALL_PREFIX: ${{ github.workspace }}/build/dkyb-cache/install
       CC: /usr/bin/gcc-14
       CXX: /usr/bin/g++-14
     outputs:
       dependency-hash: ${{ steps.dependency-hash.outputs.hash }}
-      install-prefix: ${{ steps.dependency-hash.outputs.install_prefix }}
     steps:
       - name: Check out sources
         uses: actions/checkout@v7
@@ -77,78 +79,47 @@ jobs:
       - name: Compute dependency hash
         id: dependency-hash
         env:
-          DEPENDENCY_LIST: ${{ inputs.dependency-list }}
+          DEPENDENCY_MANIFEST: ${{ inputs.dependency-manifest }}
+          DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
           BUILD_TYPE: ${{ inputs.build-type }}
           CMAKE_VERSION: ${{ inputs.cmake-version }}
         run: |
-          normalized=$(printf '%s' "$DEPENDENCY_LIST" | tr '\r' '\n' | sed -E 's/#.*//g' | sed -E 's/^[[:space:]]+//;s/[[:space:]]+$//' | grep -v '^$' || true)
-          if [[ -z "$normalized" ]]; then
-            echo "No dependencies configured"
-            normalized=''
+          if [[ ! -f "$DEPENDENCY_MANIFEST" ]]; then
+            echo "Dependency manifest not found: $DEPENDENCY_MANIFEST" >&2
+            exit 1
           fi
           compiler_version=$(/usr/bin/g++-14 -dumpfullversion -dumpversion)
+          cmake \
+            -DDKYB_DEPENDENCY_MANIFEST="$DEPENDENCY_MANIFEST" \
+            -DDKYB_DEPENDENCY_CACHE_ROOT="$DKYB_DEPENDENCY_CACHE_ROOT" \
+            -DDKYB_DEPENDENCY_RESOLVE_ONLY=ON \
+            -DDKYB_DEPENDENCY_FINGERPRINT_FILE="$RUNNER_TEMP/dkyb-dependencies.txt" \
+            -DDKYB_C_COMPILER=/usr/bin/gcc-14 \
+            -DDKYB_CXX_COMPILER=/usr/bin/g++-14 \
+            -DDKYB_CXX_COMPILER_ID=GNU \
+            -DDKYB_CXX_COMPILER_VERSION="$compiler_version" \
+            -P cmake-common/cmake/DkybDependencyBootstrap.cmake
           hash=$(printf '%s\n%s\n%s\n%s\n%s\n' \
-            "$normalized" "$BUILD_TYPE" "$CMAKE_VERSION" "$compiler_version" "$(uname -s)-$(uname -m)" |
+            "$(sha256sum "$DEPENDENCY_MANIFEST" | awk '{print $1}')" "$(cat "$RUNNER_TEMP/dkyb-dependencies.txt")" "$BUILD_TYPE" "$CMAKE_VERSION" "$compiler_version $(uname -s)-$(uname -m)" |
             sha256sum | awk '{print $1}')
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
-          echo "install_prefix=${{ env.DKYB_DEPENDENCY_INSTALL_PREFIX }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependency cache
         uses: actions/cache@v6
         with:
           path: build/dkyb-cache
-          key: cmake-env-${{ steps.dependency-hash.outputs.hash }}-${{ hashFiles('cmake/**', '.github/workflows/cmake-single-platform.yml') }}
+          key: cmake-env-${{ steps.dependency-hash.outputs.hash }}-${{ hashFiles('cmake/**', 'cmake-common/cmake/**', '.github/workflows/cmake-single-platform.yml') }}
 
-      - name: Build / install dependencies
+      - name: Prepare declared dependencies
         env:
           DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
-          BUILD_TYPE: ${{ inputs.build-type }}
         run: |
-          set -euo pipefail
-
-          sanitize() {
-            local value="$1"
-            printf '%s' "$value" | sed 's/[^A-Za-z0-9]/_/g' | tr '[:upper:]' '[:lower:]'
-          }
-
-          trimmed_dependencies='${{ inputs.dependency-list }}'
-          if [[ -z "$(printf '%s' "$trimmed_dependencies" | tr -d '[:space:]')" ]]; then
-            echo "No dependencies to build. Add entries to the workflow input."
-            exit 0
-          fi
-
-          while IFS= read -r line || [[ -n "$line" ]]; do
-            line=$(printf '%s' "$line" | tr -d '\r')
-            line=${line%%#*}
-            line=$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//;s/[[:space:]]+$//')
-            if [[ -z "$line" ]]; then
-              continue
-            fi
-            name=${line%%:*}
-            version=${line#*:}
-            if [[ "$name" == "$line" ]]; then
-              echo "Warning: dependency entry '$line' does not contain ':'. Treating version as 'latest'."
-              version=latest
-            fi
-            version=${version:-latest}
-
-            sanitized_version=$(sanitize "$version")
-            cache_dir="${DKYB_DEPENDENCY_CACHE_ROOT}/${name}/${sanitized_version}"
-            if [[ -f "${cache_dir}/.dkyb-build-ok" ]]; then
-              echo "Dependency ${name}@${version} already built; skipping."
-              continue
-            fi
-
-            build_dir="${{ github.workspace }}/build/dependency-${name}-${sanitized_version}"
-            cmake -S cmake-common/cmake/dependency -B "$build_dir" \
-              -DDKYB_DEPENDENCY_NAME=${name} \
-              -DDKYB_DEPENDENCY_VERSION=${version} \
-              -DDKYB_DEPENDENCY_BUILD=ON \
-              -DDKYB_DEPENDENCY_CACHE_ROOT=${DKYB_DEPENDENCY_CACHE_ROOT} \
-              -DDKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX=${DKYB_DEPENDENCY_INSTALL_PREFIX} \
-              -DDKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=OFF \
-              -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
-            cmake --build "$build_dir" --target dkyb_dependency_runner --config ${BUILD_TYPE}
-            mkdir -p "$cache_dir"
-            touch "$cache_dir/.dkyb-build-ok"
-          done <<< "$trimmed_dependencies"
+          cmake \
+            -DDKYB_DEPENDENCY_MANIFEST="${{ inputs.dependency-manifest }}" \
+            -DDKYB_DEPENDENCY_CACHE_ROOT="${DKYB_DEPENDENCY_CACHE_ROOT}" \
+            -DDKYB_DEPENDENCY_BUILD_TYPE="${{ inputs.build-type }}" \
+            -DDKYB_C_COMPILER=/usr/bin/gcc-14 \
+            -DDKYB_CXX_COMPILER=/usr/bin/g++-14 \
+            -DDKYB_CXX_COMPILER_ID=GNU \
+            -DDKYB_CXX_COMPILER_VERSION="$(/usr/bin/g++-14 -dumpfullversion -dumpversion)" \
+            -P cmake-common/cmake/DkybDependencyBootstrap.cmake
