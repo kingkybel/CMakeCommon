@@ -1,4 +1,5 @@
 /build/
+/CMakeFiles/
 /.idea/
 /.vscode/
 .DS_Store

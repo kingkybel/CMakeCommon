@@ -1,5 +1,6 @@
 include_guard(GLOBAL)
 
+# Apply the shared compiler, configuration, and output-directory defaults.
 function(dkyb_apply_common_settings)
     set(options)
     set(oneValueArgs CXX_STANDARD)
@@ -35,6 +36,7 @@ function(dkyb_apply_common_settings)
         set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${_dkyb_buildTypeUpper} "${CMAKE_BINARY_DIR}/${_dkyb_buildType}/lib" CACHE PATH "Archive output directory for ${_dkyb_buildTypeUpper}" FORCE)
     endforeach()
 
+    # Keep warning and caller-provided flags common to every configuration.
     set(_dkyb_base_flags "-rdynamic -Wall -Werror")
     if(DKYB_EXTRA_CXX_FLAGS)
         string(JOIN " " _dkyb_extra_flags ${DKYB_EXTRA_CXX_FLAGS})
@@ -45,7 +47,11 @@ function(dkyb_apply_common_settings)
     set(_dkyb_performance_flags "-O3 -DNDEBUG -march=native -flto")
 
     set(CMAKE_CXX_FLAGS "${_dkyb_base_flags}" CACHE STRING "Default C++ compiler flags" FORCE)
-    set(CMAKE_CXX_FLAGS_DEBUG "-g" CACHE STRING "g++ debug flags" FORCE)
+    # Enable address and undefined-behavior checks in Debug builds, including at link time.
+    set(_dkyb_debug_sanitizer_flags "-fsanitize=address,undefined -fno-omit-frame-pointer")
+    set(CMAKE_CXX_FLAGS_DEBUG "-g ${_dkyb_debug_sanitizer_flags}" CACHE STRING "g++ debug flags" FORCE)
+    set(CMAKE_EXE_LINKER_FLAGS_DEBUG "-fsanitize=address,undefined" CACHE STRING "g++ debug linker flags" FORCE)
+    set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "-fsanitize=address,undefined" CACHE STRING "g++ debug shared linker flags" FORCE)
     set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-g -O2" CACHE STRING "g++ rel+dbg flags" FORCE)
     set(CMAKE_CXX_FLAGS_RELEASE "-O2" CACHE STRING "g++ release flags" FORCE)
     set(CMAKE_CXX_FLAGS_COVERAGE "${_dkyb_coverage_flags}" CACHE STRING "g++ coverage flags" FORCE)
@@ -59,6 +65,7 @@ function(dkyb_apply_common_settings)
     message(STATUS "BUILD TYPE ${CMAKE_BUILD_TYPE}")
 endfunction()
 
+# Update each checked-out submodule to its remote revision and merge that revision.
 function(dkyb_update_submodules)
     find_package(Git REQUIRED)
 

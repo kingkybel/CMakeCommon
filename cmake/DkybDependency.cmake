@@ -3,10 +3,12 @@ include_guard(GLOBAL)
 include(ExternalProject)
 include(GNUInstallDirs)
 
+# Use sudo for the default system install prefix unless the caller opts out.
 if(NOT DEFINED DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO)
     set(DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO ON)
 endif()
 
+# Return the configured dependency cache root or a build-local default.
 function(dkyb_dependency_cache_root _out)
     if(DKYB_DEPENDENCY_CACHE_ROOT)
         set(${_out} "${DKYB_DEPENDENCY_CACHE_ROOT}" PARENT_SCOPE)
@@ -16,12 +18,14 @@ function(dkyb_dependency_cache_root _out)
     endif()
 endfunction()
 
+# Convert a name or version into a stable key safe for paths and properties.
 function(dkyb_dependency_sanitize identifier _out)
     string(REGEX REPLACE "[^A-Za-z0-9]" "_" _clean "${identifier}")
     string(TOLOWER "${_clean}" _lower)
     set(${_out} "${_lower}" PARENT_SCOPE)
 endfunction()
 
+# Store and retrieve dependency configuration as global CMake properties.
 function(dkyb_dependency_register_argument NAME KEY VALUE)
     set(_prop_name "DKYB_DEP_${NAME}_${KEY}")
     set_property(GLOBAL PROPERTY "${_prop_name}" "${VALUE}")
@@ -37,6 +41,7 @@ function(dkyb_dependency_get_argument NAME KEY _out)
     endif()
 endfunction()
 
+# Register download, source-control, and CMake options for a dependency.
 function(dkyb_register_dependency NAME)
     set(options)
     set(oneValueArgs GIT_REPOSITORY ARCHIVE_URL_TEMPLATE LATEST_ASSET_URL LATEST_GIT_TAG SOURCE_SUBDIR VERSION_TRANSFORM GIT_TAG_TEMPLATE)
@@ -69,6 +74,7 @@ function(dkyb_register_dependency NAME)
     endif()
 endfunction()
 
+# Store and retrieve results associated with one resolved dependency version.
 function(dkyb_dependency_record NAME VERSION KEY VALUE)
     dkyb_dependency_sanitize("${VERSION}" _version_key)
     set(_prop_name "DKYB_DEP_${NAME}_${_version_key}_${KEY}")
@@ -86,6 +92,7 @@ function(dkyb_dependency_lookup NAME VERSION KEY _out)
     endif()
 endfunction()
 
+# Resolve the special "latest" request to a registered tag when available.
 function(dkyb_dependency_resolve_version NAME VERSION _out)
     if(VERSION STREQUAL "latest")
         dkyb_dependency_get_argument(${NAME} LATEST_GIT_TAG _latest_git)
@@ -99,6 +106,7 @@ function(dkyb_dependency_resolve_version NAME VERSION _out)
     endif()
 endfunction()
 
+# Download and unpack a registered release archive into the dependency cache.
 function(dkyb_fetch NAME VERSION)
     dkyb_dependency_resolve_version(${NAME} ${VERSION} _resolved_version)
     dkyb_dependency_cache_root(_cache_root)
@@ -158,6 +166,7 @@ function(dkyb_fetch NAME VERSION)
     message(STATUS "Fetched ${NAME}@${_resolved_version} into ${_extract_dir}")
 endfunction()
 
+# Configure an ExternalProject build and install it into the chosen prefix.
 function(dkyb_build_and_cache NAME VERSION)
     dkyb_dependency_resolve_version(${NAME} ${VERSION} _resolved_version)
     dkyb_dependency_cache_root(_cache_root)

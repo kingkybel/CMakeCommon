@@ -17,8 +17,11 @@ Reusable CMake settings for dkyb C++ repositories.
   - `CMAKE_EXPORT_COMPILE_COMMANDS=ON`
 - Baseline flags:
   - Common: `-rdynamic -Wall -Werror`
+  - Debug: `-g -fsanitize=address,undefined -fno-omit-frame-pointer` (with sanitizer linker flags)
   - Coverage: gcov/coverage flags
   - Performance: `-O3 -DNDEBUG -march=native -flto`
+
+`dkyb_apply_common_settings()` accepts `CXX_STANDARD` and `EXTRA_CXX_FLAGS` arguments. For example, `dkyb_apply_common_settings(CXX_STANDARD 20 EXTRA_CXX_FLAGS -Wextra)`.
 
 ## Consumer usage
 
@@ -50,14 +53,14 @@ include(${dkyb_cmake_common_SOURCE_DIR}/cmake/DkybBuildSettings.cmake)
 dkyb_apply_common_settings()
 ```
 
-Pin to a tag for stable/reproducible builds.
+Pin to a tag for stable/reproducible builds. If no build type is selected for a single-configuration generator, the helper defaults to `RelWithDebInfo`.
 ## Dependency helpers
 
-`cmake/DkybDependency.cmake` introduces lightweight helpers for fetching and caching common third-party artifacts. Consumers can register dependencies (GitHub repos, archive URLs, version transforms) once and then call `dkyb_fetch(<name>, <version>)` or `dkyb_build_and_cache(<name>, <version>)` from their own `CMakeLists.txt`.
+`cmake/DkybDependency.cmake` provides helpers for fetching release archives and building dependencies from Git. Register dependency metadata with `dkyb_register_dependency(...)`, then call `dkyb_fetch(<name> <version>)` or `dkyb_build_and_cache(<name> <version>)` from your `CMakeLists.txt`.
 
 ```cmake
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/DkybDependency.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/DkybDependencyRegistry.cmake) # optional registry for boost/gtest
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/DkybDependencyRegistry.cmake) # optional built-in registry
 
 # fetch a release archive if it is missing locally
 set(DKYB_DEPENDENCY_CACHE_ROOT "${CMAKE_BINARY_DIR}/.dkyb-deps")
@@ -69,13 +72,13 @@ dkyb_dependency_lookup(boost 1.90.0 BUILD_PREFIX boost_install)
 list(APPEND CMAKE_PREFIX_PATH "${boost_install}")
 ```
 
-Use `dkyb_dependency_lookup(<name> <version> FETCH_ROOT <var>)` or `BUILD_PREFIX` after calling the helpers to expose the downloaded/install tree to the rest of your project.
+Use `dkyb_dependency_lookup(<name> <version> FETCH_ROOT <var>)` after `dkyb_fetch`, or `dkyb_dependency_lookup(<name> <version> BUILD_PREFIX <var>)` after `dkyb_build_and_cache`, to retrieve the resulting path. The default cache root is `${CMAKE_BINARY_DIR}/.dkyb-dependency-cache`; set `DKYB_DEPENDENCY_CACHE_ROOT` to override it.
 
-`cmake/DkybDependencyRegistry.cmake` ships sample entries for `boost` and `gtest` and can be copied or extended in consumer repositories.
+`cmake/DkybDependencyRegistry.cmake` registers `boost`, `gtest`, `grpc`, and the dkyb libraries `debugtrace`, `typetraits`, `containerconvert`, `stringutilities`, `performancetimer`, `jsonobject`, `messagetoobject`, `threadutilities`, `ringbuffer`, `directedgraph`, `fastfurioustransformation`, and `fixdecoder`. The built-in registry provides archive downloads for Boost and GoogleTest; the entries all provide Git sources for builds. Consumers can override or extend registrations by calling `dkyb_register_dependency` again.
 
 ### Runner + workflow
 
-`cmake/dependency/CMakeLists.txt` and `cmake/DkybDependencyRunner.cmake` expose a tiny driver that exposes a `dkyb_dependency_runner` target. The reusable workflow at `.github/workflows/dependency-cache.yml` can be called from any repository to build/cache a dependency and upload the resulting directory as an artifact.
+`cmake/dependency/CMakeLists.txt` and `cmake/DkybDependencyRunner.cmake` expose a `dkyb_dependency_runner` target. Configure with `DKYB_DEPENDENCY_NAME`, optional `DKYB_DEPENDENCY_VERSION` (defaults to `latest`), and optional `DKYB_DEPENDENCY_BUILD` (defaults to `OFF`, meaning fetch). The reusable workflow at `.github/workflows/dependency-cache.yml` can be called from another repository to build or fetch one dependency and upload its cache directory as an artifact.
 
 Example workflow usage (in another repo):
 
@@ -89,7 +92,7 @@ jobs:
       build: true
 ```
 
-The workflow restores the `build/dkyb-cache` directory, configures `cmake/dependency` with the requested dependency, builds `dkyb_dependency_runner`, and uploads the cached outputs. Subsequent workflow consumers can either download the artifact or restore the cache key to reuse the built files.
+The workflow restores `build/dkyb-cache`, configures the dependency runner, runs `dkyb_dependency_runner`, and uploads the selected dependency's cache directory as an artifact. Its default build type is `Release`, and its default CMake version is `3.26.4`. Subsequent workflow consumers can download the artifact or restore the cache key to reuse the files.
 Set `DKYB_DEPENDENCY_SYSTEM_INSTALL_PREFIX` to control where built headers/libraries are installed; it defaults to `/usr`. Set `DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO=OFF` to install without `sudo` (for example, into a workspace or cache directory).
 
 ### Single-platform environment workflow
@@ -102,7 +105,7 @@ The workflow takes:
 - `build-type`: the CMake configuration used while building the dependencies (default `Release`).
 - `cmake-version`: the CMake version installed on the runner (default `3.26.4`).
 
-The job installs Debian packages (`build-essential`, `ninja-build`, `git`, `curl`, `wget`, `unzip`, `pkg-config`, `libssl-dev`, `gcc-14`, `g++-14`, `lcov`), runs the dependency driver for each requested dependency, installs each dependency into `build/dkyb-cache/install`, and records a sentinel file inside `build/dkyb-cache` so the workflow can quickly skip already-built artifacts. The cache key distinguishes dependency lists, build type, CMake and compiler versions, and platform, so incompatible builds are not reused.
+The job installs Debian packages (`build-essential`, `ninja-build`, `git`, `curl`, `wget`, `unzip`, `pkg-config`, `libssl-dev`, `gcc-14`, `g++-14`, `lcov`), runs the dependency driver for each requested dependency, installs each dependency into `build/dkyb-cache/install`, and writes a sentinel file to skip dependencies already built in a restored cache. The cache key includes the normalized dependency list, build type, CMake version, GCC version, platform, and hashes of the CMake descriptors and workflow file.
 
 Because dependencies now land under `build/dkyb-cache/install`, the workflow emits the `install-prefix` output so downstream jobs can add `-DCMAKE_PREFIX_PATH=${{ needs.prepare-environment.outputs.install-prefix }}` when they configure their own builds. This keeps the generated headers/libs inside the cached directory and avoids needing to install into `/usr` on a fresh runner.
 

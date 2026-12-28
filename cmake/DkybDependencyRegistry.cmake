@@ -1,6 +1,6 @@
 include_guard(GLOBAL)
 
-# Sample defaults for high-level dependencies that dkyb CMake projects might need.
+# Default source and build metadata for commonly used dependencies.
 # Consumers can override or extend these by calling dkyb_register_dependency again.
 
 dkyb_register_dependency(boost

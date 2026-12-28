@@ -1,5 +1,6 @@
 include_guard(GLOBAL)
 
+# Validate runner inputs before loading dependency operations.
 if(NOT DEFINED DKYB_DEPENDENCY_NAME)
     message(FATAL_ERROR "DKYB_DEPENDENCY_NAME must be set before including DkybDependencyRunner.cmake")
 endif()
@@ -14,6 +15,7 @@ endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/DkybDependency.cmake)
 
+# Provide one top-level target for either fetching or building the dependency.
 add_custom_target(dkyb_dependency_runner)
 
 if(DKYB_DEPENDENCY_BUILD)
