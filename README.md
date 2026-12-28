@@ -79,7 +79,7 @@ dkyb_project_dependency(
     VERSION latest
     GIT_REPOSITORY https://github.com/kingkybel/DebugTrace.git
     GIT_REF refs/heads/main
-    INCLUDE_SUBDIR include/dkyb
+    INCLUDE_SUBDIR include
 )
 ```
 
