@@ -352,6 +352,12 @@ function(dkyb_build_and_cache NAME VERSION)
             -S <SOURCE_DIR>
             -B <BINARY_DIR>
         )
+        if(CMAKE_C_COMPILER)
+            list(APPEND _configure_args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
+        endif()
+        if(CMAKE_CXX_COMPILER)
+            list(APPEND _configure_args "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}")
+        endif()
         if(_extra_cmake_args)
             list(APPEND _configure_args ${_extra_cmake_args})
         endif()

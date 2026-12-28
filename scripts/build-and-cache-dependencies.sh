@@ -13,6 +13,11 @@ DKYB_DEPENDENCY_CACHE_ROOT="${DKYB_DEPENDENCY_CACHE_ROOT:-${PWD}/dkyb-cache}"
 INSTALL_PREFIX="${INSTALL_PREFIX:-/usr/local}"
 DEPENDENCY_BUILD_TYPE="${DEPENDENCY_BUILD_TYPE:-Release}"
 GITHUB_WORKSPACE="${GITHUB_WORKSPACE:-${PWD}}"
+DKYB_TOOLCHAIN_FILE="${GITHUB_WORKSPACE}/cmake-common/cmake/DkybToolchain.cmake"
+DKYB_TOOLCHAIN_ARGS=()
+if [[ -f "$DKYB_TOOLCHAIN_FILE" ]]; then
+  DKYB_TOOLCHAIN_ARGS=(-DCMAKE_TOOLCHAIN_FILE="$DKYB_TOOLCHAIN_FILE")
+fi
 
 echo "----------------------"
 echo "Using dependency cache root: $DKYB_DEPENDENCY_CACHE_ROOT"
@@ -54,6 +59,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   sanitized_version=$(sanitize "$version")
   build_dir="${GITHUB_WORKSPACE}/build/dependency-${name}-${sanitized_version}"
   cmake -S cmake-common/cmake/dependency -B "$build_dir" \
+    "${DKYB_TOOLCHAIN_ARGS[@]}" \
     -DDKYB_DEPENDENCY_NAME=${name} \
     -DDKYB_DEPENDENCY_VERSION=${version} \
     -DDKYB_DEPENDENCY_BUILD=ON \
