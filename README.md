@@ -50,7 +50,7 @@ Include the shared presets from the consumer's `CMakePresets.json`:
 }
 ```
 
-Configure and build through the presets so the compiler is selected before CMake enables C++:
+Configure and build through the presets so the compiler is selected before CMake enables C++. The shared toolchain and `dkyb_apply_common_settings()` update initialized and nested submodules to their latest remote revisions during configure. Set `DKYB_UPDATE_SUBMODULES=OFF` to keep the revisions pinned by the superproject:
 
 ```bash
 cmake --preset dkyb

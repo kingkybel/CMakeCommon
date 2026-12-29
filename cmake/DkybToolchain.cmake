@@ -1,4 +1,11 @@
 # Select the shared GCC toolchain before project() enables the languages.
+include("${CMAKE_CURRENT_LIST_DIR}/DkybSubmodules.cmake")
+
+option(DKYB_UPDATE_SUBMODULES "Update all submodules to their remote revisions during configure" ON)
+if(DKYB_UPDATE_SUBMODULES)
+    dkyb_update_submodules()
+endif()
+
 set(DKYB_GCC_VERSION "14" CACHE STRING "GCC version used by dkyb projects")
 
 find_program(_dkyb_c_compiler NAMES "gcc-${DKYB_GCC_VERSION}" NO_CACHE)

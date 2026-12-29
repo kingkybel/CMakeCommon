@@ -1,7 +1,13 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/DkybSubmodules.cmake")
 
 # Apply the shared compiler, configuration, and output-directory defaults.
 function(dkyb_apply_common_settings)
+    option(DKYB_UPDATE_SUBMODULES "Update all submodules to their remote revisions during configure" ON)
+    if(DKYB_UPDATE_SUBMODULES)
+        dkyb_update_submodules()
+    endif()
+
     set(options)
     set(oneValueArgs CXX_STANDARD)
     set(multiValueArgs EXTRA_CXX_FLAGS)
@@ -76,35 +82,4 @@ function(dkyb_apply_common_settings)
 
     message(STATUS "BUILD TYPE ${CMAKE_BUILD_TYPE}")
     message(STATUS "C++ COMPILER ${CMAKE_CXX_COMPILER} (${CMAKE_CXX_COMPILER_VERSION})")
-endfunction()
-
-# Update each checked-out submodule to its remote revision and merge that revision.
-function(dkyb_update_submodules)
-    find_package(Git REQUIRED)
-
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} submodule update --remote
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        RESULT_VARIABLE _result
-        OUTPUT_VARIABLE _output
-        ERROR_VARIABLE _error
-    )
-
-    if(NOT _result EQUAL 0)
-        message(FATAL_ERROR "Failed to update submodules: ${_error}")
-    endif()
-
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} submodule foreach git merge --allow-unrelated-histories FETCH_HEAD
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        RESULT_VARIABLE _result2
-        OUTPUT_VARIABLE _output2
-        ERROR_VARIABLE _error2
-    )
-
-    if(NOT _result2 EQUAL 0)
-        message(FATAL_ERROR "Failed to merge submodules: ${_error2}")
-    else()
-        message(STATUS "Submodules updated and merged successfully")
-    endif()
 endfunction()
