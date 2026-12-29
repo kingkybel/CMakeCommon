@@ -2,8 +2,8 @@ include_guard(GLOBAL)
 
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     include(ExternalProject)
+    include(GNUInstallDirs)
 endif()
-include(GNUInstallDirs)
 
 # Keep dependency installs in the shared cache unless a project chooses another prefix.
 if(NOT DEFINED DKYB_DEPENDENCY_SYSTEM_INSTALL_USE_SUDO)
@@ -131,12 +131,34 @@ function(dkyb_initialize_dependencies)
         set(DKYB_DEPENDENCY_APT_USE_SUDO ON)
     endif()
 
+    include("${DKYB_MANIFEST}")
+    get_property(_dependencies GLOBAL PROPERTY DKYB_PROJECT_DEPENDENCIES)
+    set(_dkyb_apt_packages_available)
+    foreach(_name IN LISTS _dependencies)
+        get_property(_provider GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_PROVIDER")
+        get_property(_version GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_VERSION")
+        get_property(_package GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_CMAKE_PACKAGE")
+        if(NOT _provider STREQUAL "APT" OR NOT _package)
+            continue()
+        endif()
+
+        if(_version AND NOT _version STREQUAL "latest")
+            find_package(${_package} ${_version} QUIET)
+        else()
+            find_package(${_package} QUIET)
+        endif()
+        if(${_package}_FOUND)
+            list(APPEND _dkyb_apt_packages_available "${_name}")
+        endif()
+    endforeach()
+
     execute_process(
         COMMAND "${CMAKE_COMMAND}"
             "-DDKYB_DEPENDENCY_MANIFEST=${DKYB_MANIFEST}"
             "-DDKYB_DEPENDENCY_CACHE_ROOT=${DKYB_DEPENDENCY_CACHE_ROOT}"
             "-DDKYB_DEPENDENCY_BUILD_TYPE=${DKYB_DEPENDENCY_BUILD_TYPE}"
             "-DDKYB_DEPENDENCY_APT_USE_SUDO=${DKYB_DEPENDENCY_APT_USE_SUDO}"
+            "-DDKYB_DEPENDENCY_APT_PACKAGES_AVAILABLE=${_dkyb_apt_packages_available}"
             "-DDKYB_C_COMPILER=${CMAKE_C_COMPILER}"
             "-DDKYB_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
             "-DDKYB_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
@@ -148,8 +170,6 @@ function(dkyb_initialize_dependencies)
         message(FATAL_ERROR "Failed to prepare dependencies from ${DKYB_MANIFEST}")
     endif()
 
-    include("${DKYB_MANIFEST}")
-    get_property(_dependencies GLOBAL PROPERTY DKYB_PROJECT_DEPENDENCIES)
     foreach(_name IN LISTS _dependencies)
         get_property(_provider GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_PROVIDER")
         get_property(_version GLOBAL PROPERTY "DKYB_PROJECT_DEP_${_name}_VERSION")
