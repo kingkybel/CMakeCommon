@@ -1,6 +1,8 @@
 include_guard(GLOBAL)
 
-include(ExternalProject)
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+    include(ExternalProject)
+endif()
 include(GNUInstallDirs)
 
 # Keep dependency installs in the shared cache unless a project chooses another prefix.
