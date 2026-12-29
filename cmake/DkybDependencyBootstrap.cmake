@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.26)
+
 if(NOT DKYB_DEPENDENCY_MANIFEST OR NOT EXISTS "${DKYB_DEPENDENCY_MANIFEST}")
     message(FATAL_ERROR "Set DKYB_DEPENDENCY_MANIFEST to an existing DkybDependencies.cmake file")
 endif()
