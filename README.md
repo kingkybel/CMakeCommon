@@ -141,4 +141,6 @@ jobs:
 
 Each repository lists its own requirements in `cmake/DkybDependencies.cmake`; the workflow no longer needs a separately maintained dependency list. A changed Git ref resolves to a new commit and cache entry even if the manifest did not change.
 
+Repositories can also share the version-file validation used by this workflow. With CMakeCommon checked out at `cmake-common`, run `bash cmake-common/scripts/read-versions.sh .github/versions.env "$GITHUB_OUTPUT"` from a GitHub Actions step. The script validates version entries in `.github/versions.env`, requires `GCC_VERSION` and `CMAKE_VERSION`, and writes the resolved values to the requested output file. If the repository has a root-level `version.txt`, its entries override matching defaults; other values from `.github/versions.env` are kept.
+
 Downstream builds can restore `build/dkyb-cache` using `actions/cache@v4` (reusing the same key as the environment job) and configure with the shared dkyb preset.

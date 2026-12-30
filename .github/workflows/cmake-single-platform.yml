@@ -28,38 +28,11 @@ jobs:
     steps:
       - name: Check out sources
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - name: Read version variables
         id: read
-        run: |
-          declare -A versions=()
-          while IFS='=' read -r key value; do
-            [[ -z "$key" || "$key" == \#* ]] && continue
-            case "$key" in
-              GCC_VERSION)
-                [[ "$value" =~ ^[0-9]+$ ]] || { echo "Invalid $key: $value" >&2; exit 1; }
-                ;;
-              CMAKE_VERSION)
-                [[ "$value" =~ ^[0-9]+(\.[0-9]+){2}$ ]] || { echo "Invalid $key: $value" >&2; exit 1; }
-                ;;
-              *)
-                echo "Unsupported version variable: $key" >&2
-                exit 1
-                ;;
-            esac
-            if [[ -v "versions[$key]" ]]; then
-              echo "Duplicate version variable: $key" >&2
-              exit 1
-            fi
-            versions["$key"]="$value"
-          done < .github/versions.env
-
-          for key in GCC_VERSION CMAKE_VERSION; do
-            if [[ -z "${versions[$key]:-}" ]]; then
-              echo "Missing version variable: $key" >&2
-              exit 1
-            fi
-            echo "$key=${versions[$key]}" >> "$GITHUB_OUTPUT"
-          done
+        run: bash cmake-common/scripts/read-versions.sh .github/versions.env "$GITHUB_OUTPUT"
 
   build-environment:
     needs: versions
