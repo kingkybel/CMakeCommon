@@ -6,7 +6,7 @@ if(DKYB_UPDATE_SUBMODULES)
     dkyb_update_submodules()
 endif()
 
-set(DKYB_GCC_VERSION "14" CACHE STRING "GCC version used by dkyb projects")
+set(DKYB_GCC_VERSION "15" CACHE STRING "GCC version used by dkyb projects")
 
 find_program(_dkyb_c_compiler NAMES "gcc-${DKYB_GCC_VERSION}" NO_CACHE)
 find_program(_dkyb_cxx_compiler NAMES "g++-${DKYB_GCC_VERSION}" NO_CACHE)
