@@ -1,0 +1,136 @@
+name: Build single-platform CMake environment
+
+on:
+  workflow_call:
+    inputs:
+      dependency-list:
+        required: false
+        type: string
+        description: |-
+          Deprecated. Dependency declarations now live in dependency-manifest.
+      dependency-manifest:
+        required: false
+        type: string
+        default: cmake/DkybDependencies.cmake
+        description: Project dependency declarations consumed by the shared bootstrap.
+      build-type:
+        required: false
+        type: string
+        default: Release
+        description: CMake configuration used when building dependencies.
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      GCC_VERSION: ${{ steps.read.outputs.GCC_VERSION }}
+      CMAKE_VERSION: ${{ steps.read.outputs.CMAKE_VERSION }}
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Read version variables
+        id: read
+        run: bash cmake-common/scripts/read-versions.sh .github/versions.env "$GITHUB_OUTPUT"
+
+  build-environment:
+    needs: versions
+    runs-on: ubuntu-latest
+    env:
+      DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
+      GCC_VERSION: ${{ needs.versions.outputs.GCC_VERSION }}
+      CC: /usr/bin/gcc-${{ needs.versions.outputs.GCC_VERSION }}
+      CXX: /usr/bin/g++-${{ needs.versions.outputs.GCC_VERSION }}
+    outputs:
+      dependency-hash: ${{ steps.dependency-hash.outputs.hash }}
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install common packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            ninja-build \
+            git \
+            curl \
+            wget \
+            unzip \
+            pkg-config \
+            libssl-dev \
+            "gcc-${GCC_VERSION}" \
+            "g++-${GCC_VERSION}" \
+            lcov
+
+      - name: Install CMake
+        uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+        with:
+          cmake-version: ${{ needs.versions.outputs.CMAKE_VERSION }}
+
+      - name: Cache coverage tooling
+        run: |
+          mkdir -p build/dkyb-cache/tools/lcov
+          for tool in lcov genhtml geninfo; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              cp "$(command -v "$tool")" build/dkyb-cache/tools/lcov/
+            fi
+          done
+
+      - name: Cache Sonar build-wrapper
+        run: |
+          mkdir -p build/dkyb-cache/tools/sonar
+          curl -sSLo /tmp/build-wrapper.zip https://sonarcloud.io/static/cpp/build-wrapper-linux-x86.zip
+          unzip -q /tmp/build-wrapper.zip -d /tmp
+          cp -R /tmp/build-wrapper-linux-x86/* build/dkyb-cache/tools/sonar/
+
+      - name: Compute dependency hash
+        id: dependency-hash
+        env:
+          DEPENDENCY_MANIFEST: ${{ inputs.dependency-manifest }}
+          DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
+          BUILD_TYPE: ${{ inputs.build-type }}
+          CMAKE_VERSION: ${{ needs.versions.outputs.CMAKE_VERSION }}
+        run: |
+          if [[ ! -f "$DEPENDENCY_MANIFEST" ]]; then
+            echo "Dependency manifest not found: $DEPENDENCY_MANIFEST" >&2
+            exit 1
+          fi
+          compiler_version=$("$CXX" -dumpfullversion -dumpversion)
+          cmake \
+            -DDKYB_DEPENDENCY_MANIFEST="$DEPENDENCY_MANIFEST" \
+            -DDKYB_DEPENDENCY_CACHE_ROOT="$DKYB_DEPENDENCY_CACHE_ROOT" \
+            -DDKYB_DEPENDENCY_RESOLVE_ONLY=ON \
+            -DDKYB_DEPENDENCY_FINGERPRINT_FILE="$RUNNER_TEMP/dkyb-dependencies.txt" \
+            -DDKYB_C_COMPILER="$CC" \
+            -DDKYB_CXX_COMPILER="$CXX" \
+            -DDKYB_CXX_COMPILER_ID=GNU \
+            -DDKYB_CXX_COMPILER_VERSION="$compiler_version" \
+            -P cmake-common/cmake/DkybDependencyBootstrap.cmake
+          hash=$(printf '%s\n%s\n%s\n%s\n%s\n' \
+            "$(sha256sum "$DEPENDENCY_MANIFEST" | awk '{print $1}')" "$(cat "$RUNNER_TEMP/dkyb-dependencies.txt")" "$BUILD_TYPE" "$CMAKE_VERSION" "$compiler_version $(uname -s)-$(uname -m)" |
+            sha256sum | awk '{print $1}')
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependency cache
+        uses: actions/cache@v6
+        with:
+          path: build/dkyb-cache
+          key: cmake-env-${{ steps.dependency-hash.outputs.hash }}-${{ hashFiles('cmake/**', 'cmake-common/cmake/**', '.github/workflows/cmake-single-platform.yml') }}
+
+      - name: Prepare declared dependencies
+        env:
+          DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
+        run: |
+          cmake \
+            -DDKYB_DEPENDENCY_MANIFEST="${{ inputs.dependency-manifest }}" \
+            -DDKYB_DEPENDENCY_CACHE_ROOT="${DKYB_DEPENDENCY_CACHE_ROOT}" \
+            -DDKYB_DEPENDENCY_BUILD_TYPE="${{ inputs.build-type }}" \
+            -DDKYB_C_COMPILER=/usr/bin/gcc-14 \
+            -DDKYB_CXX_COMPILER=/usr/bin/g++-14 \
+            -DDKYB_CXX_COMPILER_ID=GNU \
+            -DDKYB_CXX_COMPILER_VERSION="$(/usr/bin/g++-14 -dumpfullversion -dumpversion)" \
+            -P cmake-common/cmake/DkybDependencyBootstrap.cmake
