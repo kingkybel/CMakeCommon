@@ -32,7 +32,16 @@ jobs:
           submodules: recursive
       - name: Read version variables
         id: read
-        run: bash cmake-common/scripts/read-versions.sh .github/versions.env "$GITHUB_OUTPUT"
+        run: |
+          version_file=.github/versions.env
+          if [[ ! -f "$version_file" ]]; then
+            version_file=cmake-common/.github/versions.env
+          fi
+          if [[ ! -f "$version_file" ]]; then
+            echo "No version file found: expected .github/versions.env or cmake-common/.github/versions.env" >&2
+            exit 1
+          fi
+          bash cmake-common/scripts/read-versions.sh "$version_file" "$GITHUB_OUTPUT"
 
   build-environment:
     needs: versions
@@ -125,12 +134,13 @@ jobs:
         env:
           DKYB_DEPENDENCY_CACHE_ROOT: ${{ github.workspace }}/build/dkyb-cache
         run: |
+          compiler_version=$("$CXX" -dumpfullversion -dumpversion)
           cmake \
             -DDKYB_DEPENDENCY_MANIFEST="${{ inputs.dependency-manifest }}" \
             -DDKYB_DEPENDENCY_CACHE_ROOT="${DKYB_DEPENDENCY_CACHE_ROOT}" \
             -DDKYB_DEPENDENCY_BUILD_TYPE="${{ inputs.build-type }}" \
-            -DDKYB_C_COMPILER=/usr/bin/gcc-14 \
-            -DDKYB_CXX_COMPILER=/usr/bin/g++-14 \
+            -DDKYB_C_COMPILER="$CC" \
+            -DDKYB_CXX_COMPILER="$CXX" \
             -DDKYB_CXX_COMPILER_ID=GNU \
-            -DDKYB_CXX_COMPILER_VERSION="$(/usr/bin/g++-14 -dumpfullversion -dumpversion)" \
+            -DDKYB_CXX_COMPILER_VERSION="$compiler_version" \
             -P cmake-common/cmake/DkybDependencyBootstrap.cmake
